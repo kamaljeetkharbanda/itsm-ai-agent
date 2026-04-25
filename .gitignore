@@ -1,46 +1,37 @@
 # Terraform
 *.tfstate
 *.tfstate.*
-*.tfvars
-!*.tfvars.example
+*.tfstate.backup
 .terraform/
 .terraform.lock.hcl
+terraform.tfvars
+*.tfplan
 
 # Python
 __pycache__/
-*.py[cod]
-*.egg-info/
-.venv/
+*.pyc
 venv/
-.pytest_cache/
+.venv/
+*.egg-info/
 
-# Node
-node_modules/
-.npm
+# Lambda packages
+lambda/*/package/
+lambda/*/*.zip
 
-# Salesforce
-.sf/
-.sfdx/
-.vscode/
-.localdevserver/
-
-# Environment and secrets
+# Secrets
 .env
-.env.*
-!.env.example
 *.pem
 *.key
 credentials.json
-aws-credentials.txt
+api_keys.txt
+.api_key
+tf_outputs.json
 
-# OS
+# macOS
 .DS_Store
-Thumbs.db
 
 # IDE
+.vscode/
 .idea/
-*.swp
-*.swo
 
-# Logs
-*.log
+

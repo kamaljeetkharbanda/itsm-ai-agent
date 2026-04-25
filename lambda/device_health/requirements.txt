@@ -1,0 +1,3 @@
+# boto3 is included in Lambda runtime, no need to bundle.
+# If adding dependencies later, list them here and install into the package dir:
+#   pip install -r requirements.txt -t .
