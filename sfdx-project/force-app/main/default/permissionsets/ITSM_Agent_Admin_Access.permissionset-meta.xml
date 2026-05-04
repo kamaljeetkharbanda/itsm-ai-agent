@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PermissionSet xmlns="http://soap.sforce.com/2006/04/metadata">
+    <description>Allows custom permissions for Agentforce Agent ITSM_Agent including agent access, Apex classes, and external credentials.</description>
+    <hasActivationRequired>false</hasActivationRequired>
+    <label>ITSM Agent Admin Access</label>
+
+    <!-- *** NEW: Enabled Agent Access — this is the metadata equivalent of the UI "Enabled Agent Access" setting *** -->
+    <botAccesses>
+        <botName>ITSM_Agent</botName>
+        <enabled>true</enabled>
+    </botAccesses>
+
+    <!-- Shared utilities -->
+    <classAccesses>
+        <apexClass>McpJsonRpcClient</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+
+    <!-- AWS MCP actions (6 classes) -->
+    <classAccesses>
+        <apexClass>FGMcpListUserDevices</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGMcpGetDeviceHealth</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGMcpFindRepeatOffenders</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGMcpRecommendReplacement</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGMcpOfficeHealthReport</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGMcpListBatchDevices</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+
+    <!-- ServiceNow MCP actions (4 classes) -->
+    <classAccesses>
+        <apexClass>FGSnCreateIncident</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGSnListTableRecords</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGSnUpdateRecord</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+    <classAccesses>
+        <apexClass>FGSnQueryCmdbCi</apexClass>
+        <enabled>true</enabled>
+    </classAccesses>
+
+    <objectPermissions>
+        <allowCreate>false</allowCreate>
+        <allowDelete>false</allowDelete>
+        <allowEdit>false</allowEdit>
+        <allowRead>true</allowRead>
+        <modifyAllRecords>false</modifyAllRecords>
+        <object>UserExternalCredential</object>
+        <viewAllRecords>false</viewAllRecords>
+    </objectPermissions>
+
+    <!-- External Credential Principal Access — single AWS Invoker shared across both gateways -->
+    <externalCredentialPrincipalAccesses>
+        <enabled>true</enabled>
+        <externalCredentialPrincipal>AWS_MCP_External-AWS_MCP_Principal</externalCredentialPrincipal>
+    </externalCredentialPrincipalAccesses>
+</PermissionSet>

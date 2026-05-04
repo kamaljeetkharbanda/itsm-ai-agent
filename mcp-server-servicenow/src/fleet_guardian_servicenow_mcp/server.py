@@ -3,18 +3,16 @@ Build the Starlette ASGI app that:
   1. Health-checks at GET /health (used by Lambda Web Adapter readiness probe)
   2. Mounts the community ServiceNow MCP server's Streamable HTTP app at /mcp
 
-Architecture:
-  - servicenow_mcp.server.mcp is a FastMCP instance with 19 ServiceNow tools
-  - We bootstrap it by calling init_services(config) before the app starts
-  - mcp.http_app(transport="streamable-http", stateless_http=True) returns
-    a Starlette ASGI app that handles MCP protocol over HTTP
-  - We mount that as a sub-app under /mcp in our outer Starlette app
+CRITICAL ORDERING (mirrored from upstream cli.py main()):
+  1. init_services(config) - sets up config and auth manager singletons
+  2. Import each tool module by name - triggers @mcp.tool() decorators which
+     register every tool function against the FastMCP singleton.
+     The tools/__init__.py is empty, so importing the package does nothing -
+     each module must be imported individually.
+  3. mcp.http_app(...) - build HTTP transport, which now sees the tools
 
-Why stateless_http=True:
-  Lambda is stateless across invocations. With stateful HTTP, MCP would
-  expect to keep session state in memory between client requests, which
-  doesn't survive Lambda cold starts. Stateless mode treats each HTTP
-  request as a fresh MCP exchange - the right model for serverless.
+If step 2 imports are skipped or wrong, MCP server starts cleanly but
+tools/list returns an empty array (the bug we hit in Phase 1B).
 """
 from __future__ import annotations
 
@@ -39,21 +37,33 @@ from fleet_guardian_servicenow_mcp.observability import (
 logger = get_logger(__name__)
 
 
+def _count_registered_tools(mcp) -> dict:
+    """Diagnostic helper - tries multiple FastMCP attribute paths."""
+    paths_to_try = [
+        ("_tool_manager._tools", lambda m: len(m._tool_manager._tools)),
+        ("_tools", lambda m: len(m._tools)),
+        ("tools", lambda m: len(m.tools)),
+        ("tool_manager.tools", lambda m: len(m.tool_manager.tools)),
+        ("_tool_manager.tools", lambda m: len(m._tool_manager.tools)),
+    ]
+    for path, getter in paths_to_try:
+        try:
+            count = getter(mcp)
+            return {"count": count, "via": path}
+        except (AttributeError, TypeError):
+            continue
+    try:
+        attrs = [a for a in dir(mcp) if "tool" in a.lower() and not a.startswith("__")]
+        return {"count": "unknown", "via": "none", "candidate_attrs": attrs}
+    except Exception:
+        return {"count": "unknown", "via": "none", "candidate_attrs": []}
+
+
 def _bootstrap_servicenow_mcp():
     """
     Initialize the community ServiceNow MCP server with our config.
-
-    Returns the bootstrapped FastMCP instance.
-
-    The community package separates configuration (init_services) from
-    tool definitions (loaded eagerly when the package's tools/ submodules
-    import). We pass config explicitly here rather than relying on the
-    package's CLI-style env-var reading, because env vars are already
-    being set by Lambda configuration but we want to validate them via
-    our Pydantic Settings layer first.
+    Mirror cli.py's main() bootstrap sequence exactly.
     """
-    # Lazy import - the community package emits log lines on import that
-    # we want to happen AFTER our logging is configured.
     from servicenow_mcp.server import init_services, mcp
     from servicenow_mcp.utils.config import (
         AuthConfig,
@@ -65,8 +75,6 @@ def _bootstrap_servicenow_mcp():
     sn = get_servicenow_settings()
 
     if sn.auth_type.value != "basic":
-        # We're scoped to basic auth for Phase 1B (PDI compatibility).
-        # OAuth path is reserved for Phase 1C with Okta.
         raise RuntimeError(
             f"Phase 1B supports basic auth only; got auth_type={sn.auth_type.value}"
         )
@@ -84,33 +92,40 @@ def _bootstrap_servicenow_mcp():
         timeout=sn.timeout,
     )
     init_services(config)
+
+    # Import tool and resource modules to trigger @mcp.tool() decorators.
+    # Each module registers a set of tools by decorating module-level functions.
+    # tools/__init__.py is empty, so each module must be imported by name.
+    # This sequence mirrors the upstream cli.py exactly.
+    import servicenow_mcp.tools.table_tools       # noqa: F401
+    import servicenow_mcp.tools.cmdb_tools        # noqa: F401
+    import servicenow_mcp.tools.system_tools      # noqa: F401
+    import servicenow_mcp.tools.update_set_tools  # noqa: F401
+    import servicenow_mcp.resources               # noqa: F401
+
+    tool_info = _count_registered_tools(mcp)
+
     logger.info(
         "servicenow_mcp_bootstrapped",
         instance_url=str(sn.instance_url),
         auth_type=sn.auth_type.value,
         timeout_seconds=sn.timeout,
+        tool_count=tool_info.get("count"),
+        tool_count_via=tool_info.get("via"),
     )
     return mcp
 
 
 def build_app() -> Starlette:
-    """
-    Build and return the outer Starlette app.
-
-    Routes:
-      GET  /health  -> readiness probe used by Lambda Web Adapter
-      *    /mcp/*   -> community FastMCP's Streamable HTTP transport
-    """
+    """Build and return the outer Starlette app."""
     configure_logging()
     configure_xray()
 
     wrapper = get_wrapper_settings()
     sn_mcp = _bootstrap_servicenow_mcp()
 
-    # Build the FastMCP HTTP sub-app.
-    # NOTE: in FastMCP 3.x the path argument here is the path WITHIN the
-    # sub-app where MCP responds. We mount the sub-app at /mcp in the outer
-    # app, so we set path=/ here so MCP responds at /mcp (not /mcp/mcp).
+    # stateless_http=True: each HTTP request is a self-contained MCP exchange.
+    # No session management between requests. Required for our Apex client.
     mcp_app = sn_mcp.http_app(
         path="/",
         transport="streamable-http",
@@ -128,8 +143,6 @@ def build_app() -> Starlette:
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
-        # Run the FastMCP app's own lifespan inside ours so its session
-        # manager starts/stops with our app.
         async with mcp_app.lifespan(mcp_app):
             logger.info(
                 "server_started",

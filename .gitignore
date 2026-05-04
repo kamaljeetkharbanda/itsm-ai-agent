@@ -34,4 +34,6 @@ tf_outputs.json
 .vscode/
 .idea/
 
+# Docs (local notes — not for repo)
+docs/
 
